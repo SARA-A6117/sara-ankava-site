@@ -704,7 +704,7 @@
   }
 
   /* ---------- פניות ---------- */
-  var ST = { new: 'חדש', in_progress: 'בטיפול', closed: 'סגור' };
+  var ST = { new: 'חדש', read: 'נקראה', in_progress: 'בטיפול', closed: 'סגור' };
   function loadLeads() {
     sb.from('leads').select('*').order('created_at', { ascending: false }).limit(500).then(function (r) {
       if (r.error) { flash(els.gmsg, 'טעינת הפניות נכשלה.'); return; }
@@ -750,13 +750,30 @@
     var id = b.closest('.cp-lead').dataset.id, l = leads.filter(function (x) { return x.id === id; })[0];
     if (l) askDeleteLead(l);
   });
+  /* פתיחת פנייה (לחיצה או מקלדת בתוך הכרטיס) = סימון כנקראה, בלי לצייר מחדש את הרשימה */
+  function markRead(e) {
+    var li = e.target.closest && e.target.closest('.cp-lead'); if (!li || e.target.closest('[data-lead]')) return;
+    var id = li.dataset.id, l = leads.filter(function (x) { return x.id === id; })[0];
+    if (!l || l.status !== 'new' || l.keepNew) return;
+    l.status = 'read';
+    var tag = li.querySelector('.cp-lead__new'); if (tag) tag.remove();
+    li.classList.remove('cp-st-new'); li.classList.add('cp-st-read');
+    var sel = li.querySelector('select[data-lead]'); if (sel) sel.value = 'read';
+    var nNew = leads.filter(function (x) { return x.status === 'new'; }).length, badge = $('#leads-new');
+    badge.hidden = !nNew; badge.textContent = nNew; renderOverview();
+    sb.from('leads').update({ status: 'read' }).eq('id', id).then(function (r) {
+      if (r.error) { l.status = 'new'; flash(els.gmsg, 'סימון הפנייה כנקראה נכשל.'); renderLeads(); renderOverview(); }
+    });
+  }
+  $('#leads').addEventListener('click', markRead);
+  $('#leads').addEventListener('focusin', markRead);
   $('#leads').addEventListener('change', function (e) {
     var s = e.target.closest('[data-lead]');
     if (s) {
       var li = s.closest('.cp-lead'), id = li.dataset.id, val = s.value;
       sb.from('leads').update({ status: val }).eq('id', id).then(function (r) {
         if (r.error) { flash(els.gmsg, 'עדכון הסטטוס נכשל.'); loadLeads(); return; }
-        leads.forEach(function (l) { if (l.id === id) l.status = val; }); flash(els.gmsg, ''); renderLeads();
+        leads.forEach(function (l) { if (l.id === id) { l.status = val; l.keepNew = (val === 'new'); } }); flash(els.gmsg, ''); renderLeads(); renderOverview();
       });
       return;
     }
@@ -777,7 +794,7 @@
     return '"' + s.replace(/"/g, '""') + '"';
   }
   $('#lead-csv').addEventListener('click', function () {
-    var ST2 = { new: 'חדש', in_progress: 'בטיפול', closed: 'סגור' };
+    var ST2 = ST;
     var rows = [['תאריך', 'שם', 'עסק', 'טלפון', 'מייל', 'הודעה', 'סטטוס', 'הערה']].concat(leads.map(function (l) {
       return [fmt(l.created_at), l.name, l.business, l.phone, l.email, l.message, ST2[l.status] || l.status, l.note];
     }));
